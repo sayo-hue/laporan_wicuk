@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pemantauan Pembayaran Anggota</title>
+<style>
+body { font-family: Arial, sans-serif; background: #eef3ff; margin: 0; padding: 0; }
+header { background: #1a73e8; color: white; padding: 20px; text-align: center; font-size: 24px; font-weight: bold; }
+.container { max-width: 700px; margin: 30px auto; background: #fff; padding: 25px; border-radius: 10px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); }
+label { font-weight: bold; margin-top: 15px; display: block; }
+select, input, button { width: 100%; padding: 10px; margin-top: 6px; border: 1px solid #bbb; border-radius: 6px; }
+button { background: #1a73e8; color: white; margin-top: 15px; cursor: pointer; font-weight: bold; }
+button:hover { background: #1459b8; }
+.box { border: 1px solid #ccc; padding: 15px; border-radius: 8px; background: #f5f8ff; margin-top: 20px; }
+.popup { display: none; position: fixed; top: 20px; right: 20px; background: #d4ffe0;
+  padding: 15px; border-left: 5px solid #33b864; border-radius: 5px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.2); z-index: 1000; flex-direction: column; }
+.popup.error { background: #ffdcdc; border-left-color: #ff4d4d; }
+.progress-bar { width: 100%; height: 5px; background: #ccc; margin-top: 10px; border-radius: 3px; overflow: hidden; }
+.progress-bar div { height: 100%; background: #33b864; transform-origin: left; transform: scaleX(1); transition: transform 0.1s linear; }
+.popup.error .progress-bar div { background: #ff4d4d; }
+</style>
+</head>
+<body>
+
+<header>Pemantauan Pembayaran Anggota oleh AO</header>
+
+<div class="container">
+  <label>Pilih Bulan</label>
+  <select id="bulan"></select>
+
+  <label>Pilih Tahun</label>
+  <select id="tahun"></select>
+
+  <button onclick="tampilkanAnggota()">Tampilkan Anggota</button>
+
+  <div id="pilihanAnggota"></div>
+  <div id="detailAnggota"></div>
+</div>
+
+<div id="popup" class="popup">
+  <div id="popupMessage"></div>
+  <div class="progress-bar"><div></div></div>
+</div>
+
+<script>
+// ===== Generate Bulan & Tahun =====
+const bulanSelect = document.getElementById("bulan");
+const namaBulan = ["Januari","Februari","Maret","April","Mei","Juni",
+                   "Juli","Agustus","September","Oktober","November","Desember"];
+namaBulan.forEach((b,i)=>{
+  const option = document.createElement("option");
+  option.value = i+1;
+  option.textContent = b;
+  bulanSelect.appendChild(option);
+});
+const now = new Date();
+bulanSelect.value = now.getMonth()+1;
+
+const tahunSelect = document.getElementById("tahun");
+const tahunSekarang = now.getFullYear();
+for(let t = tahunSekarang; t <= tahunSekarang+5; t++){
+  const option = document.createElement("option");
+  option.value = t;
+  option.textContent = t;
+  tahunSelect.appendChild(option);
+}
+tahunSelect.value = tahunSekarang;
+
+// ===== Popup =====
+function showMessage(type, text){
+  const popup = document.getElementById("popup");
+  const message = document.getElementById("popupMessage");
+  const bar = popup.querySelector(".progress-bar div");
+  popup.className = "popup "+type;
+  message.innerHTML = text;
+  popup.style.display = "flex";
+  bar.style.transform = "scaleX(1)";
+
+  let progress = 0;
+  const interval = setInterval(()=>{
+    progress+=2;
+    bar.style.transform = `scaleX(${(100-progress)/100})`;
+    if(progress>=100){
+      clearInterval(interval);
+      popup.style.display = "none";
+      if(type==="success"){
+        document.getElementById("pilihanAnggota").innerHTML = "";
+        document.getElementById("detailAnggota").innerHTML = "";
+        bulanSelect.value = now.getMonth()+1;
+        tahunSelect.value = tahunSekarang;
+      }
+    }
+  },100);
+}
+
+// ===== Konfigurasi Google Sheet =====
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbw10V8Uoue-Y7uyaVYWkgFW1zGbjxPCrXZjgLmLlSwwk_CwZQgLv8biefyAYceO9TGbrQ/exec";
+
+// ===== Tampilkan Anggota =====
+async function tampilkanAnggota(){
+  const bulan = parseInt(bulanSelect.value);
+  const tahun = parseInt(tahunSelect.value);
+  const divAnggota = document.getElementById("pilihanAnggota");
+  const divDetail = document.getElementById("detailAnggota");
+  divDetail.innerHTML = "";
+
+  try {
+    const res = await fetch(SCRIPT_URL);
+    const dataAnggota = await res.json();
+    const hasil = dataAnggota.filter(a => 
+        parseInt(a.Bulan.toString().trim()) === bulan &&
+        parseInt(a.Tahun.toString().trim()) === tahun
+    );
+
+
+    if(hasil.length===0){
+      showMessage("error","Tidak ada anggota untuk periode tersebut.");
+      divAnggota.innerHTML = "";
+      return;
+    }
+
+    let html = `<label>Pilih Anggota</label>
+                <select id="anggotaSelect" onchange="tampilkanDetail()">
+                  <option value="">-- Pilih Anggota --</option>`;
+    hasil.forEach((a,i)=>{
+      html+=`<option value="${i}">${a.Nama}</option>`;
+    });
+    html+=`</select>`;
+    divAnggota.innerHTML = html;
+
+    // simpan hasil untuk detail
+    window.hasilAnggota = hasil;
+  } catch(err){
+    showMessage("error","Gagal mengambil data anggota.");
+  }
+}
+
+// ===== Tampilkan Detail Anggota =====
+function tampilkanDetail(){
+  const index = document.getElementById("anggotaSelect").value;
+  const divDetail = document.getElementById("detailAnggota");
+  divDetail.innerHTML = "";
+  if(index==="") return;
+
+  const a = window.hasilAnggota[index];
+
+  divDetail.innerHTML = `<div class="box">
+    <strong>Nama:</strong> ${a.Nama}<br>
+    <strong>Tagihan:</strong> Rp ${Number(a.Tagihan).toLocaleString()}<br><br>
+    <label>Tipe Pembayaran</label>
+    <select id="tipe">
+      <option value="">-- Pilih Tipe Pembayaran --</option>
+      <option value="titip">Pembayaran Titip</option>
+      <option value="lunas">Pembayaran Lunas</option>
+    </select>
+    <label>Jumlah yang Dibayarkan</label>
+    <input type="text" id="jumlahBayar" placeholder="Masukkan jumlah pembayaran" oninput="formatRupiah(this)">
+    <button onclick="laporkan('${a.Nama}', ${a.Tagihan})">Laporkan</button>
+  </div>`;
+}
+
+// ===== Format Rupiah =====
+function formatRupiah(input){
+  let val = input.value.replace(/\D/g,"");
+  if(val==="") input.value="";
+  else input.value = "Rp "+Number(val).toLocaleString();
+}
+
+// ===== Bersihkan Rp =====
+function bersihkanRupiah(str){
+  return str.replace(/[^\d]/g,"");
+}
+
+// ===== Laporkan =====
+async function laporkan(nama, tagihan){
+  const tipe = document.getElementById("tipe").value;
+  const jumlahRaw = document.getElementById("jumlahBayar").value;
+  const jumlah = bersihkanRupiah(jumlahRaw);
+  const bulan = bulanSelect.value;
+  const tahun = tahunSelect.value;
+
+  if(!tipe || !jumlah){ showMessage("error","Lengkapi pembayaran."); return; }
+  if(Number(jumlah)>tagihan){ showMessage("error","Jumlah pembayaran tidak boleh melebihi tagihan."); return; }
+
+  try{
+    await fetch(SCRIPT_URL,{
+      method:"POST",
+      body: JSON.stringify({
+        nama, bulan, tahun, tagihan, tipe, jumlah,
+        tanggal_lapor: new Date().toLocaleString()
+      })
+    });
+    showMessage("success","Data berhasil dilaporkan ke Artha Sukses!");
+  } catch(err){
+    showMessage("error","Gagal mengirim data ke Artha Sukses.");
+  }
+}
+</script>
+
+</body>
+</html>
